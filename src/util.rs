@@ -9,10 +9,10 @@ use pumpkin_plugin_api::TextComponent;
 use crate::model::{Claim, PlayerRef, FLAGS};
 use crate::state;
 
-pub const PREFIX: &str = "&8[&b&lPS&8] &r";
-pub const PERM_COMMAND: &str = "protectstones.command";
-pub const PERM_CLAIM: &str = "protectstones.claim";
-pub const PERM_ADMIN: &str = "protectstones.admin";
+pub const PREFIX: &str = "&8[&b&lSP&8] &r";
+pub const PERM_COMMAND: &str = "simpleprotect.command";
+pub const PERM_CLAIM: &str = "simpleprotect.claim";
+pub const PERM_ADMIN: &str = "simpleprotect.admin";
 
 pub fn colored(text: &str) -> TextComponent {
     TextComponent::from_legacy_string(&text.replace('&', "§"))
@@ -57,7 +57,7 @@ pub fn config_deny_message() -> String {
     state::state().config.deny_message.clone()
 }
 
-/// Admin = bypass activado con /ps bypass, nivel de permiso >= 3 (admin/owner) o permiso protectstones.admin.
+/// Admin = bypass activado con /ps bypass, nivel de permiso >= 3 (admin/owner) o permiso simpleprotect.admin.
 pub async fn is_admin_player(player: &Player) -> bool {
     let uuid = player.get_id().to_string();
     let bypassed = {

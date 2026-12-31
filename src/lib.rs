@@ -1,4 +1,5 @@
 ﻿mod commands;
+mod cost;
 mod events;
 mod events_misc;
 mod events_protect;
@@ -8,19 +9,19 @@ mod util;
 
 use pumpkin_plugin_api::{Context, Plugin, PluginMetadata, Result, register_plugin};
 
-struct ProtectionStones;
+struct SimpleProtect;
 
-impl Plugin for ProtectionStones {
+impl Plugin for SimpleProtect {
     fn new() -> Self {
-        ProtectionStones
+        SimpleProtect
     }
 
     fn metadata(&self) -> PluginMetadata {
         PluginMetadata {
-            name: "protectionstones".into(),
+            name: "simpleprotect".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             authors: vec!["Pitoria".into()],
-            description: "Bloques de protección estilo ProtectionStones con flags compatibles con WorldGuard".into(),
+            description: "Bloques de protección con flags compatibles con WorldGuard".into(),
             dependencies: Vec::new(),
             permissions: vec![
                 pumpkin_plugin_api::permissions::FS_READ_DATA.into(),
@@ -36,7 +37,7 @@ impl Plugin for ProtectionStones {
         commands::register(&context).await;
         let claim_count = { state::state().storage.claims.len() };
         tracing::info!(
-            "ProtectionStones cargado. Carpeta de datos: {data_dir} (claims existentes: {claim_count})"
+            "SimpleProtect cargado. Carpeta de datos: {data_dir} (claims existentes: {claim_count})"
         );
         Ok(())
     }
@@ -49,9 +50,9 @@ impl Plugin for ProtectionStones {
         if let Err(e) = res {
             tracing::warn!("No se pudo guardar claims.json al descargar: {e}");
         }
-        tracing::info!("ProtectionStones descargado.");
+        tracing::info!("SimpleProtect descargado.");
         Ok(())
     }
 }
 
-register_plugin!(ProtectionStones);
+register_plugin!(SimpleProtect);

@@ -1,10 +1,10 @@
-# PumpkinProtectionStones
+# SimpleProtect
 
-Plugin para servidores [Pumpkin](https://pumpkinmc.org) (Rust → WASM `wasm32-wasip3`) estilo **ProtectionStones**: reclamás un bloque sólido cualquiera como **bloque de protección** y protege un área cuadrada a su alrededor, con **miembros**, **co-dueños** y **flags compatibles con WorldGuard**.
+Plugin para servidores [Pumpkin](https://pumpkinmc.org) (Rust → WASM `wasm32-wasip3`): reclamás un bloque sólido cualquiera como **bloque de protección** y protege un área cuadrada a su alrededor, con **miembros**, **co-dueños** y **flags compatibles con WorldGuard**.
 
 - API: `pumpkin-plugin-api = "0.3.0+26.4-26.70"` (WIT `pumpkin:plugin@0.2.0`)
 - Probado contra Pumpkin `0.3.1+26.4.1-26.70` (Java 26.4 / Bedrock 26.70)
-- Datos en `plugins/data/protectionstones/` (`config.json` y `claims.json`)
+- Datos en `plugins/data/simpleprotect/` (`config.json` y `claims.json`)
 
 ## Compilar
 
@@ -13,18 +13,18 @@ Requisitos: Rust estable con el target `wasm32-wasip3`.
 ```bash
 rustup target add wasm32-wasip3
 cargo build --release
-# salida: target/wasm32-wasip3/release/protectionstones.wasm
+# salida: target/wasm32-wasip3/release/simpleprotect.wasm
 ```
 
-El repo incluye GitHub Actions (`.github/workflows/build.yml`): en cada push compila y sube el `.wasm` como artifact, y al pushear un tag `v*` crea un Release con `protectionstones.wasm` y su `.sha256`.
+El repo incluye GitHub Actions (`.github/workflows/build.yml`): en cada push compila y sube el `.wasm` como artifact, y al pushear un tag `v*` crea un Release con `simpleprotect.wasm` y su `.sha256`.
 
 ## Instalar
 
-1. Copiá `protectionstones.wasm` a `plugins/` del servidor Pumpkin.
+1. Copiá `simpleprotect.wasm` a `plugins/` del servidor Pumpkin.
 2. Reiniciá el servidor (o recargá plugins).
-3. Al primer arranque se crea `plugins/data/protectionstones/config.json`.
+3. Al primer arranque se crea `plugins/data/simpleprotect/config.json`.
 
-### Configuración (`plugins/data/protectionstones/config.json`)
+### Configuración (`plugins/data/simpleprotect/config.json`)
 
 ```json
 {
@@ -32,7 +32,8 @@ El repo incluye GitHub Actions (`.github/workflows/build.yml`): en cada push com
   "max_claims_per_player": 0,
   "deny_message": "&cNo tenés permiso para hacer eso acá.",
   "require_full_cube": true,
-  "claim_distance": 6
+  "claim_distance": 6,
+  "claim-cost": 0
 }
 ```
 
@@ -43,6 +44,19 @@ El repo incluye GitHub Actions (`.github/workflows/build.yml`): en cada push com
 | `deny_message` | `&cNo tenés permiso...` | Mensaje por defecto cuando se deniega una acción. |
 | `require_full_cube` | `true` | Exige que el bloque de protección sea un cubo completo (`is_full_cube`). |
 | `claim_distance` | `6` | Distancia máxima (bloques) para seleccionar el bloque con la mirada. |
+| `claim-cost` | `0` | Costo de `/ps claim`: `0`/`"free"` = gratis; un número (`1000`) = dinero con PVault; `"diamond 16"` = 16 ítems de ese ID. |
+
+Ejemplos de `claim-cost`:
+
+```json
+"claim-cost": 1000
+```
+Cobra 1000 unidades de moneda (con la config actual de PVault, `$1000.00`) al crear el claim. Requiere que PVault esté cargado; si no alcanza el saldo o PVault no está disponible, el claim no se crea.
+
+```json
+"claim-cost": "diamond 16"
+```
+Descuenta 16 diamantes del inventario del jugador al crear el claim. También acepta IDs con namespace (`"minecraft:diamond 16"`). Si no tiene suficientes, el claim no se crea.
 
 Los cambios se aplican con `/ps reload` (los claims existentes mantienen su radio).
 
@@ -56,12 +70,12 @@ Los cambios se aplican con `/ps reload` (los claims existentes mantienen su radi
 6. `/ps flag <flag> <valor>` → configura flags.
 7. Para eliminar el claim: rompé el bloque de protección (dueño/co-dueño/admin) o usá `/ps unclaim`.
 
-## Comandos (`/ps`, alias `/protectionstones`, `/pstones`)
+## Comandos (`/ps`, alias `/simpleprotect`, `/pstones`)
 
 | Comando | Quién | Qué hace |
 |---|---|---|
 | `/ps help` | todos | Lista de comandos. |
-| `/ps claim` | todos (`protectstones.claim`) | Crea un claim usando como bloque de protección el bloque sólido que estás mirando. Valida que no se solape con otro claim. |
+| `/ps claim` | todos (`simpleprotect.claim`) | Crea un claim usando como bloque de protección el bloque sólido que estás mirando. Valida que no se solape con otro claim. |
 | `/ps info [id]` | todos | Info del claim (mirando el bloque de protección o parado dentro). Con `id` muestra ese claim. |
 | `/ps list [jugador]` | todos (con argumento: admin o uno mismo) | Lista tus claims (como dueño/co-dueño) o los de otro jugador. |
 | `/ps add <jugador>` | dueño/co-dueño/admin | Agrega miembro. |
@@ -77,7 +91,7 @@ Los cambios se aplican con `/ps reload` (los claims existentes mantienen su radi
 
 Para los comandos de gestión, el claim se elige así: si mirás un bloque de protección, ese claim; si no, el claim donde estás parado. Necesitás ser dueño, co-dueño o admin.
 
-Permisos: `protectstones.command` (allow), `protectstones.claim` (allow), `protectstones.admin` (op nivel 4). Además, nivel de permiso ≥ 3 (admin/owner) cuenta como admin.
+Permisos: `simpleprotect.command` (allow), `simpleprotect.claim` (allow), `simpleprotect.admin` (op nivel 4). Además, nivel de permiso ≥ 3 (admin/owner) cuenta como admin.
 
 ## Roles
 
@@ -87,7 +101,7 @@ Permisos: `protectstones.command` (allow), `protectstones.claim` (allow), `prote
 | Co-dueño | Sí | Sí | No | Sí |
 | Miembro | Sí | No | No | No |
 | Visitante | Según flags | No | No | No |
-| Admin (`protectstones.admin`, op ≥ 3 o bypass) | Sí | Sí | Sí | Sí |
+| Admin (`simpleprotect.admin`, op ≥ 3 o bypass) | Sí | Sí | Sí | Sí |
 
 ## Flags (compatibles con WorldGuard)
 
@@ -152,8 +166,8 @@ Ejemplo:
 
 ## Notas
 
-- El claim es 2D (X/Z) en todo el alto del mundo, igual que ProtectionStones.
-- No requiere ítems especiales: se usa cualquier bloque sólido existente en el mundo.
+- El claim es 2D (X/Z) en todo el alto del mundo.
+- El bloque de protección puede ser cualquier bloque sólido existente en el mundo; el costo opcional de `/ps claim` se configura con `claim-cost`.
 - Los claims no pueden solaparse.
-- `plugins/data/protectionstones/claims.json` se guarda de forma atómica (`claims.json.tmp` → rename) en cada cambio.
+- `plugins/data/simpleprotect/claims.json` se guarda de forma atómica (`claims.json.tmp` → rename) en cada cambio.
 - Si un jugador se agrega por nombre estando offline, se guarda solo el nombre y se compara por nombre (sin distinguir mayúsculas) hasta que se lo pueda resolver online.

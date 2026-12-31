@@ -8,6 +8,7 @@ use pumpkin_plugin_api::permission::{Permission, PermissionDefault, PermissionLe
 use pumpkin_plugin_api::player::Player;
 use pumpkin_plugin_api::{Context, Server};
 
+use crate::cost::{self, CostError};
 use crate::model::*;
 use crate::state;
 use crate::util;
@@ -66,7 +67,7 @@ impl CommandHandler for SubHandler {
 
 fn send_help(sender: &CommandSender) {
     let lines = [
-        "&b&lProtectionStones &7- Comandos",
+        "&b&lSimpleProtect &7- Comandos",
         "&f/ps claim &7- Reclamá como bloque de protección el bloque sólido que estás mirando",
         "&f/ps info [id] &7- Ver info del claim donde estás o mirando",
         "&f/ps list [jugador] &7- Listar tus claims",
@@ -127,13 +128,14 @@ async fn cmd_claim(sender: &CommandSender) -> Result<i32, CommandError> {
     }
     let world = player.get_world();
     let world_id = world.get_id();
-    let (radius, max_claims, require_full_cube, distance) = {
+    let (radius, max_claims, require_full_cube, distance, claim_cost) = {
         let st = state::state();
         (
             st.config.radius,
             st.config.max_claims_per_player,
             st.config.require_full_cube,
             st.config.claim_distance,
+            st.config.claim_cost.clone(),
         )
     };
     let Some(target) = player.get_target_block(distance) else {
@@ -156,23 +158,60 @@ async fn cmd_claim(sender: &CommandSender) -> Result<i32, CommandError> {
     let ctx = util::ctx_of(&player);
     let block_name = block_state.block_name.clone();
 
+    // Validar solapamiento y límite antes de cobrar (así no se cobra si el lugar no sirve).
+    {
+        let st = state::state();
+        if let Some(existing) = st
+            .storage
+            .claims
+            .iter()
+            .find(|c| c.overlaps(&world_id, bpos.x, bpos.z, radius))
+        {
+            return Err(fail(&format!(
+                "Ese lugar está dentro o se solapa con el claim #{} de {}.",
+                existing.id, existing.owner.name
+            )));
+        }
+        if max_claims > 0 && st.storage.owned_count(&ctx.uuid, &ctx.name) >= max_claims {
+            return Err(fail(&format!(
+                "Llegaste al máximo de {max_claims} claims por jugador."
+            )));
+        }
+    }
+
+    let paid = match cost::charge(&player, &claim_cost, "Crear claim SimpleProtect").await {
+        Ok(paid) => paid,
+        Err(e) => {
+            if let CostError::Internal(msg) = &e {
+                tracing::warn!("Error al cobrar /ps claim: {msg}");
+            }
+            return Err(fail(e.message()));
+        }
+    };
+
     let mut st = state::state();
+    // Revalidar por si otro claim se creó mientras se hacía el cobro.
     if let Some(existing) = st
         .storage
         .claims
         .iter()
         .find(|c| c.overlaps(&world_id, bpos.x, bpos.z, radius))
     {
-        return Err(fail(&format!(
+        let msg = format!(
             "Ese lugar está dentro o se solapa con el claim #{} de {}.",
             existing.id, existing.owner.name
-        )));
+        );
+        drop(st);
+        cost::refund(&player, &paid, "Devolución claim SimpleProtect fallido").await;
+        return Err(fail(&msg));
     }
     if max_claims > 0 && st.storage.owned_count(&ctx.uuid, &ctx.name) >= max_claims {
-        return Err(fail(&format!(
-            "Llegaste al máximo de {max_claims} claims por jugador."
-        )));
+        let msg = format!("Llegaste al máximo de {max_claims} claims por jugador.");
+        drop(st);
+        cost::refund(&player, &paid, "Devolución claim SimpleProtect fallido").await;
+        return Err(fail(&msg));
     }
+    let prev_next_id = st.storage.next_id;
     let id = if st.storage.next_id == 0 {
         1
     } else {
@@ -198,6 +237,9 @@ async fn cmd_claim(sender: &CommandSender) -> Result<i32, CommandError> {
     st.storage.claims.push(claim);
     if let Err(e) = state::save_storage(&st) {
         st.storage.claims.pop();
+        st.storage.next_id = prev_next_id;
+        drop(st);
+        cost::refund(&player, &paid, "Devolución claim SimpleProtect fallido").await;
         return Err(fail(&format!("No se pudo guardar el claim: {e}")));
     }
     drop(st);
@@ -208,6 +250,9 @@ async fn cmd_claim(sender: &CommandSender) -> Result<i32, CommandError> {
             coords.0, coords.1, coords.2, world_id, side, side
         ),
     );
+    if let Some(desc) = paid.description() {
+        util::sender_ok(sender, &format!("&7Costo pagado: &f{desc}"));
+    }
     util::sender_ok(
         sender,
         "&7Usá &f/ps help &7para ver cómo agregar miembros, co-dueños y flags.",
@@ -713,7 +758,7 @@ pub async fn register(context: &Context) {
         },
         Permission {
             node: util::PERM_ADMIN.to_string(),
-            description: "Administrar ProtectionStones (bypass, reload, gestión total)".to_string(),
+            description: "Administrar SimpleProtect (bypass, reload, gestión total)".to_string(),
             default: PermissionDefault::Op(PermissionLevel::Four),
             children: Vec::new(),
         },
@@ -761,10 +806,10 @@ pub async fn register(context: &Context) {
     let command = Command::new(
         &[
             "ps".to_string(),
-            "protectionstones".to_string(),
+            "simpleprotect".to_string(),
             "pstones".to_string(),
         ],
-        "Protección de terrenos estilo ProtectionStones",
+        "Protección de terrenos con SimpleProtect",
     )
     .execute(RootHandler)
     .then(CommandNode::literal("help").execute(SubHandler("help")))

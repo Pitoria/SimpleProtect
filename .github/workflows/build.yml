@@ -27,15 +27,15 @@ jobs:
       - name: Prepare artifact
         run: |
           mkdir -p dist
-          cp target/wasm32-wasip3/release/protectionstones.wasm dist/protectionstones.wasm
+          cp target/wasm32-wasip3/release/simpleprotect.wasm dist/simpleprotect.wasm
           cd dist
-          sha256sum protectionstones.wasm > protectionstones.wasm.sha256
-          cat protectionstones.wasm.sha256
+          sha256sum simpleprotect.wasm > simpleprotect.wasm.sha256
+          cat simpleprotect.wasm.sha256
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: protectionstones-wasm
+          name: simpleprotect-wasm
           path: dist/*
 
       - name: Create Release
@@ -43,5 +43,5 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/protectionstones.wasm
-            dist/protectionstones.wasm.sha256
+            dist/simpleprotect.wasm
+            dist/simpleprotect.wasm.sha256

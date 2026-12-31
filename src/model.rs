@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
+use std::fmt;
 
 use pumpkin_plugin_api::host::common::BlockPos;
+use serde::de::Visitor;
 use serde::{Deserialize, Serialize};
 
 // ---------------------------------------------------------------------------
@@ -480,6 +482,171 @@ fn default_claim_distance() -> u32 {
     6
 }
 
+fn normalize_item_id(raw: &str) -> String {
+    let s = raw.trim().to_ascii_lowercase();
+    if s.is_empty() {
+        return String::new();
+    }
+    if s.contains(':') {
+        s
+    } else {
+        format!("minecraft:{s}")
+    }
+}
+
+fn parse_cost_text(raw: &str) -> ClaimCost {
+    let s = raw.trim();
+    if s.is_empty()
+        || matches!(
+            s.to_ascii_lowercase().as_str(),
+            "free" | "none" | "gratis" | "0"
+        )
+    {
+        return ClaimCost::Free;
+    }
+    let mut parts = s.split_whitespace();
+    let first = parts.next().unwrap_or("");
+    let second = parts.next();
+    if second.is_none() {
+        if let Ok(n) = first.parse::<i64>() {
+            return if n > 0 {
+                ClaimCost::Money(n)
+            } else {
+                ClaimCost::Free
+            };
+        }
+    }
+    let amount = match second {
+        Some(v) => match v.parse::<u32>() {
+            Ok(n) if n > 0 => n,
+            _ => return ClaimCost::Free,
+        },
+        None => 1,
+    };
+    let item = normalize_item_id(first);
+    if item.is_empty() {
+        ClaimCost::Free
+    } else {
+        ClaimCost::Item {
+            item,
+            amount: amount.min(64),
+        }
+    }
+}
+
+/// Costo de `/ps claim` configurado en `claim-cost`.
+/// Acepta: `0`/`"free"` (gratis), un número (dinero en PVault) o `"item cantidad"`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClaimCost {
+    Free,
+    Money(i64),
+    Item { item: String, amount: u32 },
+}
+
+impl Default for ClaimCost {
+    fn default() -> Self {
+        Self::Free
+    }
+}
+
+impl ClaimCost {
+    pub fn normalized(self) -> Self {
+        match self {
+            ClaimCost::Money(n) if n > 0 => ClaimCost::Money(n),
+            ClaimCost::Money(_) => ClaimCost::Free,
+            ClaimCost::Item { item, amount } => {
+                let item = normalize_item_id(&item);
+                if item.is_empty() {
+                    ClaimCost::Free
+                } else {
+                    ClaimCost::Item {
+                        item,
+                        amount: amount.clamp(1, 64),
+                    }
+                }
+            }
+            ClaimCost::Free => ClaimCost::Free,
+        }
+    }
+
+}
+
+impl Serialize for ClaimCost {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            ClaimCost::Free => serializer.serialize_i64(0),
+            ClaimCost::Money(n) => serializer.serialize_i64(*n),
+            ClaimCost::Item { item, amount } => {
+                serializer.serialize_str(&format!("{item} {amount}"))
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ClaimCost {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct ClaimCostVisitor;
+
+        impl<'de> Visitor<'de> for ClaimCostVisitor {
+            type Value = ClaimCost;
+
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("un número (dinero), un texto como \"diamond 16\", o 0/free")
+            }
+
+            fn visit_i64<E>(self, v: i64) -> Result<ClaimCost, E> {
+                Ok(if v > 0 {
+                    ClaimCost::Money(v)
+                } else {
+                    ClaimCost::Free
+                })
+            }
+
+            fn visit_u64<E>(self, v: u64) -> Result<ClaimCost, E> {
+                Ok(if v == 0 {
+                    ClaimCost::Free
+                } else if v <= i64::MAX as u64 {
+                    ClaimCost::Money(v as i64)
+                } else {
+                    ClaimCost::Money(i64::MAX)
+                })
+            }
+
+            fn visit_f64<E>(self, v: f64) -> Result<ClaimCost, E> {
+                Ok(if v.is_finite() && v > 0.0 {
+                    ClaimCost::Money(v.round() as i64)
+                } else {
+                    ClaimCost::Free
+                })
+            }
+
+            fn visit_str<E>(self, v: &str) -> Result<ClaimCost, E> {
+                Ok(parse_cost_text(v))
+            }
+
+            fn visit_string<E>(self, v: String) -> Result<ClaimCost, E> {
+                Ok(parse_cost_text(&v))
+            }
+
+            fn visit_unit<E>(self) -> Result<ClaimCost, E> {
+                Ok(ClaimCost::Free)
+            }
+
+            fn visit_none<E>(self) -> Result<ClaimCost, E> {
+                Ok(ClaimCost::Free)
+            }
+        }
+
+        deserializer.deserialize_any(ClaimCostVisitor)
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Config {
     /// Radio del claim en bloques alrededor del bloque de protección (claim de (2*radio+1) x (2*radio+1)).
@@ -497,6 +664,9 @@ pub struct Config {
     /// Distancia máxima (en bloques) para seleccionar el bloque con la mirada en /ps claim.
     #[serde(default = "default_claim_distance")]
     pub claim_distance: u32,
+    /// Costo para crear un claim: 0/free = gratis, número = dinero (PVault), "item cantidad" = ítems.
+    #[serde(default, rename = "claim-cost", alias = "claim_cost")]
+    pub claim_cost: ClaimCost,
 }
 
 impl Default for Config {
@@ -507,6 +677,7 @@ impl Default for Config {
             deny_message: default_deny_message(),
             require_full_cube: true,
             claim_distance: default_claim_distance(),
+            claim_cost: ClaimCost::Free,
         }
     }
 }
@@ -528,6 +699,7 @@ impl Config {
         if self.deny_message.trim().is_empty() {
             self.deny_message = default_deny_message();
         }
+        self.claim_cost = self.claim_cost.normalized();
         self
     }
 }
