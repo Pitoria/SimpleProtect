@@ -1,0 +1,7 @@
+/target
+/dist
+*.wasm
+*.tmp
+*.bak
+*.bak*
+.DS_Store
